@@ -89,3 +89,6 @@ temp_parser_test.py
 .env.beta
 .env.beta.local
 /secrets/
+
+# Godot export signing credentials
+/client/godot_client/godot/.godot/export_credentials.cfg
