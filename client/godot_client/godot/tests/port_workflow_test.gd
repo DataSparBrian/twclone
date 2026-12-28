@@ -16,7 +16,7 @@ func _run() -> void:
 	var view = PortWorkflow.new()
 	root.add_child(view)
 	await process_frame
-	_check(view.get_node("WorkflowDim").offset_left == PortWorkflow.COMMAND_RAIL_CLEARANCE, "port/Tavern overlay covers the persistent command rail")
+	_check(view.get_node("WorkflowDim").offset_left == PortWorkflow.COMMAND_RAIL_CLEARANCE, "port/Tavern overlay covers the command rail in a wide window")
 	_check(view.get_node("WorkflowMargin").offset_left > PortWorkflow.COMMAND_RAIL_CLEARANCE, "port/Tavern content does not begin beyond the command rail")
 	view.trade_requested.connect(func(direction: String, port_id: int, sector_id: int, commodity: String, quantity: int, account: int) -> void:
 		captured = {"direction": direction, "port_id": port_id, "sector_id": sector_id, "commodity": commodity, "quantity": quantity, "account": account}
@@ -167,15 +167,58 @@ func _run() -> void:
 	_check(tavern_exits == 2 and not view._tavern_mode and not view._tavern_button.visible, "replacing the port view failed to revoke Tavern access")
 	view.enter_tavern()
 	_check(tavern_requests == 2 and not view._tavern_mode, "Tavern access was granted on a non-StarDock port")
+	await _check_controls_fit(view)
 	view.queue_free()
 	await process_frame
 	if failures.is_empty():
-		print("Godot port workflow tests: 27 passed")
+		print("Godot port workflow tests: 28 passed")
 		quit(0)
 	else:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+func _check_controls_fit(view) -> void:
+	view.show_port({"port": {"id": 7, "name": "Kiafdon", "commodities": [
+		{"code": "EQU", "quantity": 8703, "max_quantity": 10000, "buy_price": 1178, "sell_price": 1178, "sells": true, "buys": true},
+		{"code": "ORE", "quantity": 8225, "max_quantity": 10000, "buy_price": 91, "sell_price": 91, "sells": true, "buys": true},
+	]}}, 17)
+	var rail := PortWorkflow.COMMAND_RAIL_CLEARANCE
+	var stacked_below := int(view._wide_layout_width())
+	var rail_from := stacked_below + int(rail)
+	# 1152 is the project's default window width.
+	for width in [900, stacked_below - 1, stacked_below, 1152, rail_from - 1, rail_from, 1920]:
+		root.size = Vector2i(width, 648)
+		for _frame in 4:
+			await process_frame
+		var controls: Array = [view._back_button]
+		var quantity_lefts := {}
+		for code in view._row_controls:
+			var row: Dictionary = view._row_controls[code]
+			controls.append_array([row["quantity"], row["buy"], row["sell"], row["buy_max"], row["sell_max"]])
+			quantity_lefts[(row["quantity"] as Control).get_global_rect().position.x] = true
+		var visible_right: float = view._commodity_region.get_global_rect().end.x
+		_check(visible_right <= width, "trade list runs past a %d px wide window" % width)
+		for control in controls:
+			var rect: Rect2 = (control as Control).get_global_rect()
+			_check(rect.position.x >= 0.0 and rect.end.x <= visible_right, "%s is cut off in a %d px wide window" % [control.name if control is LineEdit else control.text, width])
+		_check(view.get_node("WorkflowDim").offset_left == (rail if width >= rail_from else 0.0), "command rail is partly covered in a %d px wide window" % width)
+		_check(quantity_lefts.size() == 1, "quantity fields do not line up in a %d px wide window" % width)
+	root.size = Vector2i(900, 648)
+	for _frame in 4:
+		await process_frame
+	view.set_player_hold({"holds": 100, "cargo": [{"commodity": "ore", "quantity": 7}]})
+	var hold_label: Label = view._row_controls["ORE"]["hold"]
+	_check(hold_label.is_visible_in_tree() and hold_label.text == "7", "stacked rows do not show the updated hold")
+	# A window resize during a pending trade must not re-enable its buttons.
+	view.set_busy(true)
+	for width in [stacked_below, 900]:
+		root.size = Vector2i(width, 648)
+		for _frame in 4:
+			await process_frame
+		_check(view._row_controls["ORE"]["buy"].disabled, "BUY is enabled during a pending trade after resizing to %d px" % width)
+	view.set_busy(false)
+	_check(not view._row_controls["ORE"]["buy"].disabled, "BUY stays disabled in stacked rows after the trade ends")
 
 func _check(condition: bool, message: String) -> void:
 	if not condition:
