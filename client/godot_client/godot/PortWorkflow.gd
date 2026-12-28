@@ -1,6 +1,11 @@
 extends Control
 
 const COMMAND_RAIL_CLEARANCE := 292.0
+## Widths of the six wide-layout columns, shared by the headings and the rows.
+const COLUMN_WIDTHS := {"commodity": 90.0, "stock": 150.0, "hold": 90.0, "price": 250.0, "quantity": 105.0, "action": 190.0}
+const COLUMN_SEPARATION := 12
+## Measured space around the wide rows: rail gap, margins, borders and scrollbar.
+const WIDE_FRAME_WIDTH := 130.0
 const DialogLayout = preload("res://DialogLayout.gd")
 const AssetCatalog = preload("res://AssetCatalog.gd")
 
@@ -44,7 +49,7 @@ var _workflow_margin: MarginContainer
 var _panel_inner: MarginContainer
 var _heading: BoxContainer
 var _commodity_headers: Control
-var _compact_layout := false
+var _stacked_rows := false
 var _busy := false
 
 func _ui_trace(message: String) -> void:
@@ -58,7 +63,8 @@ func _ui_trace(message: String) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	z_index = 50
-	# The workflow covers the right side of the sector view. It must stop the
+	# The workflow covers the sector view, except the command rail in windows wide
+	# enough for both (see _update_responsive_layout). It must stop the
 	# underlying sector controls from receiving clicks, while its child LineEdit
 	# and Button controls still receive their own events normally.
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -148,13 +154,13 @@ func _ready() -> void:
 	_commodity_region.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_commodity_region)
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 12)
-	columns.add_child(_column_heading("COMMODITY", 150))
-	columns.add_child(_column_heading("PORT STOCK", 150))
-	columns.add_child(_column_heading("IN HOLD", 90))
-	columns.add_child(_column_heading("BUY / SELL", 155))
-	columns.add_child(_column_heading("QUANTITY", 105))
-	columns.add_child(_column_heading("ACTION", 190))
+	columns.add_theme_constant_override("separation", COLUMN_SEPARATION)
+	columns.add_child(_column_heading("COMMODITY", COLUMN_WIDTHS["commodity"]))
+	columns.add_child(_column_heading("PORT STOCK", COLUMN_WIDTHS["stock"]))
+	columns.add_child(_column_heading("IN HOLD", COLUMN_WIDTHS["hold"]))
+	columns.add_child(_column_heading("BUY / SELL", COLUMN_WIDTHS["price"]))
+	columns.add_child(_column_heading("QUANTITY", COLUMN_WIDTHS["quantity"]))
+	columns.add_child(_column_heading("ACTION", COLUMN_WIDTHS["action"]))
 	_commodity_region.add_child(columns)
 	_commodity_headers = columns
 	var scroll := ScrollContainer.new()
@@ -212,7 +218,7 @@ func _ready() -> void:
 	_ui_trace("ready parent=%s size=%s" % [str(get_parent()), str(size)])
 
 func _on_workflow_resized() -> void:
-	_ui_trace("workflow_resized size=%s position=%s visible=%s parent=%s compact_before=%s" % [str(size), str(position), str(visible), str(get_parent()), str(_compact_layout)])
+	_ui_trace("workflow_resized size=%s position=%s visible=%s parent=%s compact_before=%s" % [str(size), str(position), str(visible), str(get_parent()), str(_stacked_rows)])
 	_update_responsive_layout()
 
 func show_port(payload: Dictionary, sector_id: Variant) -> void:
@@ -387,7 +393,7 @@ func _add_commodity_row(list: VBoxContainer, item: Dictionary) -> void:
 	if code.is_empty():
 		return
 	var card := PanelContainer.new()
-	var compact := _compact_layout
+	var compact := _stacked_rows
 	card.custom_minimum_size.y = 72 if compact else 52
 	card.add_theme_stylebox_override("panel", _panel_style(Color(0.02, 0.055, 0.078, 0.98), Color(0.19, 0.38, 0.43, 0.8)))
 	list.add_child(card)
@@ -439,13 +445,13 @@ func _add_commodity_row(list: VBoxContainer, item: Dictionary) -> void:
 	# stock-based hint. Older port.info responses omit these flags; unknown
 	# direction is left to the authoritative quote rather than inferred here.
 	var buy_available: bool = _direction_available(item, "sells") and _available_hold_space() != 0
-	buy.disabled = not buy_available
+	buy.disabled = _busy or not buy_available
 	var sell := Button.new()
 	sell.text = "SELL"
 	sell.custom_minimum_size.y = 30
 	# `buys` means the port buys this commodity from the player.
 	var sell_available: bool = _direction_available(item, "buys") and _hold_for_commodity(code) > 0
-	sell.disabled = not sell_available
+	sell.disabled = _busy or not sell_available
 	var buy_max := Button.new()
 	buy_max.text = "BUY MAX"
 	buy_max.custom_minimum_size.y = 28
@@ -486,8 +492,15 @@ func _add_commodity_row(list: VBoxContainer, item: Dictionary) -> void:
 		title_row.add_child(name_label)
 		title_row.add_child(price_label)
 		content.add_child(title_row)
-		var stock_hold := Label.new()
-		stock_hold.text = "PORT STOCK %s  ·  IN HOLD %s" % [stock_label.text, hold_label.text]
+		var stock_hold := HBoxContainer.new()
+		var stock_heading := Label.new()
+		stock_heading.text = "PORT STOCK"
+		stock_hold.add_child(stock_heading)
+		stock_hold.add_child(stock_label)
+		var hold_heading := Label.new()
+		hold_heading.text = "·  IN HOLD"
+		stock_hold.add_child(hold_heading)
+		stock_hold.add_child(hold_label)
 		content.add_child(stock_hold)
 		var compact_actions := HBoxContainer.new()
 		compact_actions.add_child(quantity)
@@ -495,21 +508,22 @@ func _add_commodity_row(list: VBoxContainer, item: Dictionary) -> void:
 		content.add_child(compact_actions)
 	else:
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
+		row.add_theme_constant_override("separation", COLUMN_SEPARATION)
 		card.add_child(row)
-		name_label.custom_minimum_size.x = 150
+		name_label.custom_minimum_size.x = COLUMN_WIDTHS["commodity"]
 		row.add_child(name_label)
-		stock_label.custom_minimum_size.x = 150
+		stock_label.custom_minimum_size.x = COLUMN_WIDTHS["stock"]
 		row.add_child(stock_label)
-		hold_label.custom_minimum_size.x = 90
+		hold_label.custom_minimum_size.x = COLUMN_WIDTHS["hold"]
 		row.add_child(hold_label)
-		price_label.custom_minimum_size.x = 155
+		price_label.custom_minimum_size.x = COLUMN_WIDTHS["price"]
 		row.add_child(price_label)
+		quantity.custom_minimum_size.x = COLUMN_WIDTHS["quantity"]
 		row.add_child(quantity)
-		action_column.custom_minimum_size.x = 190
+		action_column.custom_minimum_size.x = COLUMN_WIDTHS["action"]
 		row.add_child(action_column)
-		_trade_buttons.append({"button": buy, "available": buy_available})
-		_trade_buttons.append({"button": sell, "available": sell_available})
+	_trade_buttons.append({"button": buy, "available": buy_available})
+	_trade_buttons.append({"button": sell, "available": sell_available})
 	_row_controls[code] = {
 		"stock": stock_label,
 		"hold": hold_label,
@@ -574,20 +588,25 @@ func _update_existing_rows() -> void:
 
 
 func _update_responsive_layout() -> void:
+	# Leave the command rail visible only when the whole rail and all six columns
+	# fit. Narrower windows use the full width, then stacked rows.
+	var wide_width := _wide_layout_width()
+	var stacked := size.x < wide_width
 	var compact := size.x < 760.0
-	if compact != _compact_layout:
+	var clearance := COMMAND_RAIL_CLEARANCE if size.x >= wide_width + COMMAND_RAIL_CLEARANCE else 0.0
+	if stacked != _stacked_rows:
 		_capture_live_quantity_state()
-		_compact_layout = compact
-		# Rows are mode-specific: compact rows use a stacked layout, while wide
+		_stacked_rows = stacked
+		# Rows are mode-specific: stacked rows use a stacked layout, while wide
 		# rows use a six-column layout. Rebuild only for that actual mode change,
 		# preserving values and restoring the active editor below.
 		if not _port.is_empty() and is_instance_valid(_commodity_list):
 			_rebuild_commodity_rows()
 			if not _focused_quantity_code.is_empty():
 				call_deferred("_restore_quantity_focus")
-	_dim.offset_left = 0.0 if compact else COMMAND_RAIL_CLEARANCE
+	_dim.offset_left = clearance
 	_dim.offset_top = 128.0 if compact else 88.0
-	_workflow_margin.offset_left = 0.0 if compact else COMMAND_RAIL_CLEARANCE + 10.0
+	_workflow_margin.offset_left = 0.0 if compact else clearance + 10.0
 	_workflow_margin.offset_top = 128.0 if compact else 88.0
 	_workflow_margin.add_theme_constant_override("margin_left", 12 if compact else 28)
 	_workflow_margin.add_theme_constant_override("margin_right", 12 if compact else 28)
@@ -598,7 +617,13 @@ func _update_responsive_layout() -> void:
 	_panel_inner.add_theme_constant_override("margin_bottom", 12 if compact else 17)
 	_heading.vertical = compact
 	_port_artwork.custom_minimum_size = Vector2(90, 72) if compact else Vector2(112, 92)
-	_commodity_headers.visible = not compact
+	_commodity_headers.visible = not stacked
+
+func _wide_layout_width() -> float:
+	var width := WIDE_FRAME_WIDTH + COLUMN_SEPARATION * (COLUMN_WIDTHS.size() - 1)
+	for column_width in COLUMN_WIDTHS.values():
+		width += column_width
+	return width
 
 func _capture_live_quantity_state() -> void:
 	_focused_quantity_code = ""

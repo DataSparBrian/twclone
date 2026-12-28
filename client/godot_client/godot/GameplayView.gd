@@ -10,6 +10,8 @@ signal tavern_enter_requested
 signal route_engage_requested(mode: String)
 signal route_cancel_requested
 
+const TOAST_BOTTOM := -81.0
+const TOAST_HEIGHT := 43.0
 const SectorViewScript = preload("res://SectorView.gd")
 const CommandMenuScript = preload("res://CommandMenu.gd")
 const DialogLayout = preload("res://DialogLayout.gd")
@@ -74,6 +76,7 @@ var toast_panel: PanelContainer
 var brand_label: Label
 var sector_subtitle: Label
 var top_row: BoxContainer
+var status_row: HBoxContainer
 var bottom_row: HBoxContainer
 var _snapshot: Dictionary = {}
 var _selected_key := ""
@@ -320,35 +323,42 @@ func _build() -> void:
 	top_row.add_child(brand_label)
 	var sector_box := VBoxContainer.new()
 	sector_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sector_box.size_flags_stretch_ratio = 0.8
 	top_row.add_child(sector_box)
 	sector_title = _label("SECTOR", 17, Color(0.41, 0.84, 0.84))
+	_shorten_to_fit(sector_title)
 	sector_box.add_child(sector_title)
 	sector_subtitle = _label("CURRENT LOCATION", 10, Color(0.59, 0.68, 0.73))
 	sector_box.add_child(sector_subtitle)
 	player_label = _label("CAPTAIN", 15, Color(0.88, 0.91, 0.89))
+	_shorten_to_fit(player_label)
+	player_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(player_label)
+	# Kept together so a narrow window shows them on one line.
+	status_row = HBoxContainer.new()
+	top_row.add_child(status_row)
 	credits_label = _label("— CR", 16, Color(0.94, 0.82, 0.6))
 	credits_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	credits_label.custom_minimum_size.x = 150
-	top_row.add_child(credits_label)
+	credits_label.custom_minimum_size.x = 110
+	status_row.add_child(credits_label)
 	turns_label = _label("— TURNS", 15, Color(0.79, 0.87, 0.87))
 	turns_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	turns_label.custom_minimum_size.x = 125
-	top_row.add_child(turns_label)
+	turns_label.custom_minimum_size.x = 95
+	status_row.add_child(turns_label)
 	var settings_button := Button.new()
 	settings_button.text = "⚙"
 	settings_button.tooltip_text = "HUD and accessibility settings"
 	settings_button.focus_mode = Control.FOCUS_ALL
 	settings_button.pressed.connect(_open_settings_popup)
 	_apply_button_style(settings_button, false)
-	top_row.add_child(settings_button)
+	status_row.add_child(settings_button)
 	var help_button := Button.new()
 	help_button.text = "?"
 	help_button.tooltip_text = "Show keyboard and command help"
 	help_button.focus_mode = Control.FOCUS_ALL
 	help_button.pressed.connect(func() -> void: show_notification("Alt+1–5 switches workspaces · Alt+D docks at the selected port · Alt+S density scan · Alt+H holographic scan when equipped · Esc clears selection · use the command shortcuts configured in Computer."))
 	_apply_button_style(help_button, false)
-	top_row.add_child(help_button)
+	status_row.add_child(help_button)
 
 	# Visible accessible buttons are the single source for workspace selection.
 	# A hidden native TabBar added no UI and leaked theme-created labels at exit.
@@ -418,7 +428,7 @@ func _build() -> void:
 	panel_column = VBoxContainer.new()
 	panel_column.add_theme_constant_override("separation", 12)
 	panel_margin.add_child(panel_column)
-	var panel_header := HBoxContainer.new()
+	var panel_header := HFlowContainer.new()
 	panel_column.add_child(panel_header)
 	var panel_title := _label("SECTOR CONTENTS", 16, Color(0.48, 0.86, 0.84))
 	panel_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -583,6 +593,7 @@ func _build() -> void:
 	warp_links_label = _label("WARP LINKS: —", 12, Color(0.55, 0.84, 0.84))
 	warp_links_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	warp_links_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shorten_to_fit(warp_links_label)
 	bottom_row.add_child(warp_links_label)
 	freshness_label = _label("LINK UNKNOWN · STATE WAITING", 9, Color(0.51, 0.59, 0.62))
 	freshness_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -594,14 +605,20 @@ func _build() -> void:
 	toast_panel.anchor_top = 1.0
 	toast_panel.anchor_bottom = 1.0
 	toast_panel.offset_left = -195
-	toast_panel.offset_top = -124
+	toast_panel.offset_top = TOAST_BOTTOM - TOAST_HEIGHT
 	toast_panel.offset_right = 195
-	toast_panel.offset_bottom = -81
+	toast_panel.offset_bottom = TOAST_BOTTOM
 	toast_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	toast_panel.custom_minimum_size = Vector2(390, 43)
+	toast_panel.custom_minimum_size = Vector2(390, TOAST_HEIGHT)
 	toast_panel.visible = false
+	# Above ships and planets.
+	toast_panel.z_index = 7
 	toast_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.012, 0.04, 0.057, 0.94), Color(0.28, 0.72, 0.75, 0.8)))
 	add_child(toast_panel)
+	toast_panel.visibility_changed.connect(_place_toast)
+	toast_panel.resized.connect(_place_toast)
+	sector_view.item_rect_changed.connect(_place_toast)
+	sector_view.beacon_changed.connect(_place_toast)
 	var toast_margin := _inner_margin(toast_panel, 13, 8)
 	notification_label = _label("Select an object to see its contextual details.", 13, Color(0.91, 0.92, 0.87))
 	notification_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1723,7 +1740,7 @@ func _build_workspace_controls() -> void:
 			destination.placeholder_text = "ENTER DESTINATION SECTOR #"
 			destination.tooltip_text = "Enter a valid sector number"
 			destination.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			destination.custom_minimum_size.y = 38
+			destination.custom_minimum_size = Vector2(245, 38)
 			destination.text = _navigation_destination_text
 			destination.add_theme_color_override("font_color", Color(0.96, 0.9, 0.68))
 			destination.add_theme_color_override("font_placeholder_color", Color(0.95, 0.72, 0.36, 0.95))
@@ -1740,7 +1757,7 @@ func _build_workspace_controls() -> void:
 			, true)
 			route_row.add_child(plot)
 			workspace_controls_column.add_child(route_row)
-			var modes := HBoxContainer.new()
+			var modes := HFlowContainer.new()
 			_navigation_action_buttons.clear()
 			var express := _workspace_button("EXPRESS", func() -> void: route_engage_requested.emit("express"), true)
 			var single_step := _workspace_button("SINGLE STEP", func() -> void: route_engage_requested.emit("single_step"))
@@ -1941,6 +1958,21 @@ func _inner_margin(parent: Control, horizontal: int, vertical: int) -> MarginCon
 	parent.add_child(margin)
 	return margin
 
+## Keeps the notification clear of the sector beacon notice.
+func _place_toast() -> void:
+	toast_panel.offset_bottom = TOAST_BOTTOM
+	toast_panel.offset_top = TOAST_BOTTOM - TOAST_HEIGHT
+	var beacon: Rect2 = sector_view.beacon_rect()
+	if beacon.has_area() and beacon.grow(8).intersects(toast_panel.get_global_rect()):
+		var lift := toast_panel.get_global_rect().end.y - (beacon.position.y - 8.0)
+		toast_panel.offset_bottom -= lift
+		toast_panel.offset_top -= lift
+
+## Lets a one-line label give up width with an ellipsis instead of pushing the
+## rest of its row out of the window.
+func _shorten_to_fit(label: Label) -> void:
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
 func _panel_style(fill: Color, border: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
@@ -1963,8 +1995,8 @@ func _update_responsive_layout() -> void:
 	if not is_instance_valid(center_split):
 		return
 	center_split.vertical = size.x < 980
-	bottom_row.add_theme_constant_override("separation", 8 if size.x < 600 else 30)
-	if size.x < 600:
+	bottom_row.add_theme_constant_override("separation", 8 if size.x < 800 else 30)
+	if size.x < 800:
 		var freshness: Dictionary = _snapshot.get("freshness", {})
 		var overall := str(freshness.get("overall", "unavailable")).to_upper()
 		var connected := not bool(_snapshot.get("disconnected", false)) and bool(_snapshot.get("authenticated", false))
@@ -1985,12 +2017,13 @@ func _update_responsive_layout() -> void:
 		brand_label.visible = false
 		sector_subtitle.visible = false
 		top_row.add_theme_constant_override("separation", 3)
+		status_row.add_theme_constant_override("separation", 12)
 		sector_title.add_theme_font_size_override("font_size", 14)
 		player_label.add_theme_font_size_override("font_size", 12)
 		credits_label.add_theme_font_size_override("font_size", 12)
-		credits_label.custom_minimum_size.x = 94
+		credits_label.custom_minimum_size.x = 0
 		turns_label.add_theme_font_size_override("font_size", 12)
-		turns_label.custom_minimum_size.x = 90
+		turns_label.custom_minimum_size.x = 0
 		center_split.split_offset = -60
 		sector_view.custom_minimum_size = Vector2(0, 210)
 		command_panel.custom_minimum_size = Vector2(0, 300)
@@ -2010,18 +2043,19 @@ func _update_responsive_layout() -> void:
 		brand_label.visible = true
 		brand_label.add_theme_font_size_override("font_size", 23)
 		sector_subtitle.visible = true
+		status_row.add_theme_constant_override("separation", 24)
 		top_row.add_theme_constant_override("separation", 24)
 		sector_title.add_theme_font_size_override("font_size", 17)
 		player_label.add_theme_font_size_override("font_size", 15)
 		credits_label.add_theme_font_size_override("font_size", 16)
-		credits_label.custom_minimum_size.x = 150
+		credits_label.custom_minimum_size.x = 110
 		turns_label.add_theme_font_size_override("font_size", 15)
-		turns_label.custom_minimum_size.x = 125
+		turns_label.custom_minimum_size.x = 95
 		if _active_workspace in ["SECTOR", "NAVIGATION"]:
 			_set_viewport_split_from_ratio()
 		else:
 			center_split.split_offset = 0
-		sector_view.custom_minimum_size = Vector2(520, 0)
+		sector_view.custom_minimum_size = Vector2(510, 0)
 		command_panel.custom_minimum_size = Vector2(340, 0)
 		panel_column.move_child(selection_panel, 3)
 		contents_scroll.custom_minimum_size.y = 0

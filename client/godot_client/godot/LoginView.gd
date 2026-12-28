@@ -98,6 +98,8 @@ func get_selected_profile_index() -> int:
 
 func set_overlay_mode(enabled: bool) -> void:
 	_background.visible = not enabled
+	# Cover everything in the game view behind it, including the port screen.
+	z_index = 2000 if enabled else 0
 	_shade.color = Color(0.012, 0.025, 0.045, 0.76) if enabled else Color(0.015, 0.027, 0.055, 0.58)
 
 func _build() -> void:
@@ -115,21 +117,29 @@ func _build() -> void:
 	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shade)
 
+	# Creating an account can need more height than a small screen has.
+	var scroll := ScrollContainer.new()
+	scroll.name = "FormScroll"
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	add_child(scroll)
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(430, 0)
+	card.custom_minimum_size = Vector2(600, 0)
 	card.add_theme_stylebox_override("panel", _panel_style(Color(0.025, 0.055, 0.085, 0.94), Color(0.24, 0.71, 0.77, 0.8)))
 	center.add_child(card)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 30)
 	margin.add_theme_constant_override("margin_right", 30)
-	margin.add_theme_constant_override("margin_top", 27)
-	margin.add_theme_constant_override("margin_bottom", 27)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
 	card.add_child(margin)
 	var form := VBoxContainer.new()
-	form.add_theme_constant_override("separation", 9)
+	form.add_theme_constant_override("separation", 7)
 	margin.add_child(form)
 	var title := _label("TRADE WARS", 29, Color(0.94, 0.91, 0.82))
 	form.add_child(title)
@@ -164,8 +174,7 @@ func _build() -> void:
 	username_input = _field("Captain name")
 	password_input = _field("Captain password")
 	password_input.secret = true
-	form.add_child(_labeled_field("SERVER ADDRESS *", host_input))
-	form.add_child(_labeled_field("PORT *", port_input))
+	form.add_child(_paired_fields(_labeled_field("SERVER ADDRESS *", host_input), _labeled_field("PORT *", port_input, 46), 0.35))
 	tls_enabled_checkbox = CheckBox.new()
 	tls_enabled_checkbox.text = "Use verified TLS"
 	tls_enabled_checkbox.add_theme_color_override("font_color", Color(0.9, 0.92, 0.88))
@@ -181,20 +190,22 @@ func _build() -> void:
 	confirm_password_input = _field("Confirm password")
 	confirm_password_input.secret = true
 	ship_name_input = _field("Ship name (optional)")
-	ui_locale_input = _field("Locale, e.g. en-GB (optional)")
-	ui_timezone_input = _field("Timezone, e.g. Europe/London (optional)")
+	ui_locale_input = _field("e.g. en-GB")
+	ui_timezone_input = _field("e.g. Europe/London")
 	_registration_fields = VBoxContainer.new()
 	_registration_fields.name = "RegistrationFields"
-	_registration_fields.add_theme_constant_override("separation", 8)
+	_registration_fields.add_theme_constant_override("separation", 7)
 	_registration_fields.visible = false
 	_registration_fields.add_child(_labeled_field("CONFIRM *", confirm_password_input))
 	_registration_fields.add_child(_labeled_field("SHIP NAME (optional)", ship_name_input))
-	_registration_fields.add_child(_labeled_field("LOCALE (optional)", ui_locale_input))
-	_registration_fields.add_child(_labeled_field("TIMEZONE (optional)", ui_timezone_input))
+	_registration_fields.add_child(_paired_fields(_labeled_field("LOCALE (optional)", ui_locale_input), _labeled_field("TIMEZONE (optional)", ui_timezone_input), 1.3))
 	form.add_child(_registration_fields)
 	host_input.text_changed.connect(_on_connection_field_changed)
 	port_input.text_changed.connect(_on_connection_field_changed)
 	username_input.text_changed.connect(_on_connection_field_changed)
+	status_label = _label("Enter your captain credentials to begin.", 13, Color(0.72, 0.78, 0.8))
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(status_label)
 	connect_button = Button.new()
 	connect_button.text = "CONNECT"
 	connect_button.custom_minimum_size.y = 48
@@ -213,15 +224,12 @@ func _build() -> void:
 	mode_toggle_button.pressed.connect(_toggle_registration_mode)
 	form.add_child(mode_toggle_button)
 	form.add_child(_label("Passwords are never saved in server profiles.", 11, Color(0.55, 0.66, 0.7)))
-	status_label = _label("Enter your captain credentials to begin.", 13, Color(0.72, 0.78, 0.8))
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(status_label)
 	username_input.grab_focus.call_deferred()
 
 func _field(placeholder: String) -> LineEdit:
 	var field := LineEdit.new()
 	field.placeholder_text = placeholder
-	field.custom_minimum_size.y = 42
+	field.custom_minimum_size.y = 38
 	field.add_theme_color_override("font_color", Color(0.93, 0.93, 0.89))
 	field.add_theme_color_override("font_placeholder_color", Color(0.36, 0.44, 0.48))
 	field.add_theme_stylebox_override("normal", _panel_style(Color(0.018, 0.04, 0.063, 0.96), Color(0.19, 0.36, 0.42, 0.8)))
@@ -229,11 +237,20 @@ func _field(placeholder: String) -> LineEdit:
 	field.text_submitted.connect(func(_value: String) -> void: _submit())
 	return field
 
-func _labeled_field(caption: String, field: LineEdit) -> Control:
+func _paired_fields(first: Control, second: Control, second_share: float) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	for part in [first, second]:
+		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(part)
+	second.size_flags_stretch_ratio = second_share
+	return row
+
+func _labeled_field(caption: String, field: LineEdit, caption_width: float = 112.0) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	var label := _label(caption, 11, Color(0.72, 0.8, 0.81))
-	label.custom_minimum_size.x = 112
+	label.custom_minimum_size.x = caption_width
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL

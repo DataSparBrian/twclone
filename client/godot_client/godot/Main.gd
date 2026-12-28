@@ -1,5 +1,7 @@
 extends Control
 
+## Smallest window that shows every workspace without cutting it off.
+const MINIMUM_WINDOW_SIZE := Vector2i(680, 560)
 const Protocol = preload("res://Protocol.gd")
 const ProtocolTransport = preload("res://ProtocolTransport.gd")
 const AuthSession = preload("res://AuthSession.gd")
@@ -74,6 +76,7 @@ var _keepalive_elapsed := 0.0
 var _pending_keepalive_request_id := ""
 
 func _ready() -> void:
+	_apply_display_scale()
 	transport = ProtocolTransport.new(15.0, 200)
 	auth_session = AuthSession.new()
 	client_state = ClientState.new()
@@ -118,6 +121,34 @@ func _ready() -> void:
 	network_log_file = FileAccess.open("/tmp/twclone-godot-client.log", FileAccess.WRITE)
 	if network_log_file:
 		log_network("CLIENT_START", "Illustrated client session started.")
+	_fit_window_to_screen()
+
+## Opens at the project window size, or as much of it as the screen has room for.
+func _fit_window_to_screen() -> void:
+	var window := get_window()
+	window.min_size = Vector2i(Vector2(MINIMUM_WINDOW_SIZE) * window.content_scale_factor)
+	if window.mode != Window.MODE_WINDOWED or Engine.is_embedded_in_editor():
+		return
+	var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+	var frame := window.get_size_with_decorations() - window.size
+	var room := usable.size - frame
+	if not usable.has_area() or (window.size.x <= room.x and window.size.y <= room.y):
+		return
+	var title_bar := window.position - window.get_position_with_decorations()
+	window.size = window.size.min(room)
+	window.position = usable.position + (room - window.size) / 2 + title_bar
+
+## With any Retina screen attached, macOS windows are sized and drawn in physical
+## pixels at the highest scale of all screens, even on a standard screen. Match
+## that scale, and grow the window so it keeps its intended size.
+func _apply_display_scale() -> void:
+	if DisplayServer.get_name() != "macOS":
+		return
+	var window := get_window()
+	window.content_scale_factor = DisplayServer.screen_get_max_scale()
+	if window.mode == Window.MODE_WINDOWED and window.content_scale_factor > 1.0:
+		window.size = Vector2i(Vector2(window.size) * window.content_scale_factor)
+		window.move_to_center()
 
 func _process(delta: float) -> void:
 	transport.poll(delta)
