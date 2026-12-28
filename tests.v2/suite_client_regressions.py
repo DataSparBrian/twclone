@@ -78,6 +78,10 @@ def main():
         env = os.environ.copy()
         with tempfile.TemporaryDirectory(prefix="twclone-godot-user-") as user_data_dir:
             env["XDG_DATA_HOME"] = user_data_dir
+            if sys.platform == "darwin":
+                # Godot 4.5 ignores XDG_DATA_HOME on macOS and derives user:// from
+                # HOME, so the tests would overwrite the player's own settings.
+                env["HOME"] = user_data_dir
             godot_ok = True
             # Recreate Godot's imported texture cache on clean checkouts; source
             # artwork alone does not populate res://.godot/imported resources.
