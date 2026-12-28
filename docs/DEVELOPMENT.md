@@ -13,6 +13,21 @@ This page is the local development and verification entry point. Detailed client
 
 The live acceptance matrix, exact test references, and latest known counts are maintained in [`V3_PARITY.md`](V3_PARITY.md).
 
+## macOS export of the Godot client
+
+The `macOS` preset in `client/godot_client/godot/export_presets.cfg` builds a
+universal (ARM64 and x86_64) app. With Godot 4.5.2 and its export templates
+installed, run from the repository root:
+
+```sh
+mkdir -p build/macos
+godot --headless --path client/godot_client/godot --export-release macOS
+```
+
+This writes `build/macos/TW Client.zip`. The app is ad-hoc signed and not
+notarized, so expect macOS to block a downloaded copy until the player allows
+it in System Settings > Privacy & Security.
+
 
 ---
 
