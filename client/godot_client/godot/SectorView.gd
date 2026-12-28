@@ -1,5 +1,6 @@
 extends Control
 
+signal beacon_changed
 signal object_selected(selection_key: String, source: String)
 signal object_activated(selection_key: String)
 signal warp_selected(destination: int, source: String)
@@ -49,6 +50,8 @@ func _ready() -> void:
 	_beacon_panel.offset_bottom = -18
 	_beacon_panel.custom_minimum_size = Vector2(330, 0)
 	_beacon_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Above the artwork, including a selected object (see _update_highlight).
+	_beacon_panel.z_index = 6
 	_beacon_panel.add_theme_stylebox_override("panel", _beacon_style())
 	var beacon_margin := MarginContainer.new()
 	beacon_margin.add_theme_constant_override("margin_left", 13)
@@ -72,6 +75,7 @@ func compose(sector: Dictionary, selection_key: String) -> void:
 	var beacon := str(sector.get("beacon", "")).strip_edges()
 	_beacon_label.text = "BEACON\n" + beacon if not beacon.is_empty() else "NO BEACON MESSAGE"
 	_beacon_panel.visible = not beacon.is_empty()
+	beacon_changed.emit()
 	current_objects.clear()
 	for item in sector.get("ports", []):
 		if item is Dictionary:
@@ -88,6 +92,10 @@ func compose(sector: Dictionary, selection_key: String) -> void:
 	selected_key = selection_key
 	_rebuild_art_objects()
 	_rebuild_warp_markers(sector.get("adjacent_sector_ids", []))
+
+## Where the beacon notice is on screen, or an empty rectangle without one.
+func beacon_rect() -> Rect2:
+	return _beacon_panel.get_global_rect() if _beacon_panel.visible else Rect2()
 
 func select_object(selection_key: String, source: String = "artwork") -> void:
 	if _find_object(selection_key).is_empty():
@@ -210,6 +218,9 @@ func _layout_objects() -> void:
 		return
 	var compact := size.y < 300.0 or size.x < 640.0
 	var compact_factor := 0.48 if compact else 1.0
+	var spacing := 238.0 * compact_factor
+	var beacon := beacon_rect()
+	beacon.position -= global_position
 	var placed: Array[Vector2] = []
 	# Seed each object's decorative position by sector and key so a redraw or
 	# resize keeps the layout stable, while entering another sector changes it.
@@ -229,10 +240,15 @@ func _layout_objects() -> void:
 				nearest = minf(nearest, ((candidate - previous) * size).length())
 			if placed.is_empty():
 				nearest = INF
+			if beacon.has_area():
+				# Count the beacon notice as an object whose edge is the notice.
+				var point := candidate * size
+				var beacon_gap := point.distance_to(point.clamp(beacon.position, beacon.end))
+				nearest = minf(nearest, beacon_gap + spacing - 122.0 * compact_factor)
 			if nearest > best_spacing:
 				best_spacing = nearest
 				best_position = candidate
-			if nearest >= 238.0 * compact_factor:
+			if nearest >= spacing:
 				break
 		placed.append(best_position)
 		nodes["root"].position = best_position * size

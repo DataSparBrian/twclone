@@ -1,6 +1,7 @@
 extends SceneTree
 
 const GameplayView = preload("res://GameplayView.gd")
+const Main = preload("res://Main.gd")
 
 var failures: Array[String] = []
 var checks := 0
@@ -77,6 +78,7 @@ func _run() -> void:
 		await process_frame
 		_check(view.command_menu._inline_form_panel.visible, "routine command parameters did not open inline")
 		_check(not view.command_menu._form_dialog.visible, "routine command parameters still opened a modal")
+	await _check_small_windows(view)
 	view.queue_free()
 	if failures.is_empty():
 		print("Godot workspace layout tests: %d checks passed" % checks)
@@ -86,6 +88,39 @@ func _run() -> void:
 			push_error(failure)
 		print("Godot workspace layout tests: %d failed" % failures.size())
 		quit(1)
+
+func _check_small_windows(view) -> void:
+	view.set_snapshot({"authenticated": true,
+		"hud": {"sector_id": 4, "player_name": "Brian", "ship_name": "Used Scout Marauder", "credits": 5000, "turns_remaining": 198},
+		"ship": {"has_long_range_scanner": true},
+		"sector": {"sector_id": 4, "name": "Fedspace 4", "beacon": "The Federation -- Do Not Dump!", "adjacent_sector_ids": [1, 3, 5, 519], "planets": [{"planet_id": 4, "name": "Terra", "class": "M"}]}})
+	var layout: Control = view.top_row.get_parent().get_parent().get_parent()
+	# The narrow layout takes over below 980.
+	var minimum: Vector2i = Main.MINIMUM_WINDOW_SIZE
+	for width in [minimum.x, 800, 979, 980, 1015, 1152, 1400]:
+		view.size = Vector2(width, minimum.y)
+		for index in view.WORKSPACES.size():
+			view._on_workspace_tab_changed(index)
+			for _frame in 4:
+				await process_frame
+			var end: Vector2 = layout.get_global_rect().end
+			_check(end.x <= width - 18 and end.y <= minimum.y - 14, "%s workspace needs %s in a %s window" % [view.WORKSPACES[index], end, view.size])
+		_check(minf(view.sector_title.size.x, view.player_label.size.x) >= 150.0, "header names shrink to %d and %d px in a %s window" % [view.sector_title.size.x, view.player_label.size.x, view.size])
+		_check(absf(view.credits_label.get_global_rect().get_center().y - view.turns_label.get_global_rect().get_center().y) < 4.0, "credits and turns are not on one line in a %s window" % view.size)
+	view._on_workspace_tab_changed(0)
+	for window_size in [minimum, Vector2i(1015, 560), Vector2i(1152, 648), Vector2i(1400, 900)]:
+		view.size = window_size
+		for _frame in 4:
+			await process_frame
+		var planet: Dictionary = view.sector_view._sprite_nodes["planet:4"]
+		var radius: float = planet["hit_shape"].shape.radius
+		var center: Vector2 = planet["root"].global_position
+		var beacon: Rect2 = view.sector_view._beacon_panel.get_global_rect()
+		_check(center.distance_to(center.clamp(beacon.position, beacon.end)) >= radius * 0.9, "planet covers the beacon notice in a %s window" % str(window_size))
+		view._route_panel.visible = false
+		view.clear_hover_hint("")
+		await process_frame
+		_check(view.toast_panel.visible and not beacon.intersects(view.toast_panel.get_global_rect()), "notification covers the beacon notice in a %s window" % str(window_size))
 
 func _button_text(node: Node) -> Array[String]:
 	var result: Array[String] = []

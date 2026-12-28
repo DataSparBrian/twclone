@@ -1,6 +1,7 @@
 extends SceneTree
 
 const LoginView = preload("res://LoginView.gd")
+const Main = preload("res://Main.gd")
 
 var failures: Array[String] = []
 var persisted_profiles: Array = []
@@ -32,6 +33,9 @@ func _run() -> void:
 	view.registration_requested.connect(func(host: String, port: int, username: String, password: String, ship_name: String, locale: String, timezone: String) -> void:
 		registration = {"host": host, "port": port, "username": username, "password": password, "ship_name": ship_name, "ui_locale": locale, "ui_timezone": timezone}
 	)
+	await process_frame
+	var address_width: float = view.host_input.get_theme_font("font").get_string_size(Main.BETA_SERVER_HOST, HORIZONTAL_ALIGNMENT_LEFT, -1, view.host_input.get_theme_font_size("font_size")).x
+	_check(address_width <= view.host_input.size.x - view.host_input.get_theme_stylebox("normal").get_minimum_size().x, "server address field is too narrow for the default server")
 	view.set_profiles([
 		{"name": "Development", "host": "localhost", "port": 1234, "username": "newguy"},
 		{"name": "Test universe", "host": "192.0.2.40", "port": 4321, "username": "captain", "tls": true},
@@ -61,9 +65,22 @@ func _run() -> void:
 	view._remove_profile()
 	_check(view._profiles.size() == 2 and persisted_index == -1, "removing the selected profile did not update the saved list")
 	_check(view.profile_selector.get_item_text(0) == "Current connection · not saved", "profile selector does not expose unsaved current connection")
+	var card: Control = view.get_node("FormScroll").get_child(0).get_child(0)
+	_check(card.get_combined_minimum_size().y <= 648.0, "login form needs %d px of height" % card.get_combined_minimum_size().y)
 	view._toggle_registration_mode()
+	await process_frame
+	_check(card.get_combined_minimum_size().y <= 780.0, "registration form needs %d px of height" % card.get_combined_minimum_size().y)
 	_check(view._registration_mode and view._registration_fields.visible, "registration mode did not show account fields")
 	_check(not view.ui_locale_input.text.is_empty() and not view.ui_timezone_input.text.is_empty(), "registration did not apply operating-system locale/timezone defaults")
+	# Registering can need more height than a small screen has, so it must scroll.
+	view.size = Vector2(1000, 560)
+	for _frame in 4:
+		await process_frame
+	view.connect_button.grab_focus()
+	for _frame in 4:
+		await process_frame
+	var button_rect: Rect2 = view.connect_button.get_global_rect()
+	_check(button_rect.position.y >= 0.0 and button_rect.end.y <= 560.0, "CREATE ACCOUNT cannot be reached in a small window")
 	view.host_input.clear()
 	view._submit()
 	_check(registration.is_empty() and view.status_label.text.contains("address is required"), "missing required address was not rejected locally")
